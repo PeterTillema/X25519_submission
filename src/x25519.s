@@ -85,7 +85,12 @@ tempVariables:
     and     a, 0x7F
     ld      (de), a
 ; Reduce _point mod p (RFC 7748 §5): values in [p, 2^255-1] must be reduced.
-; Subtract p from _point into _product; conditionally swap back if _point < p.
+; Subtract p from _point into _product, then constant-time select the reduced
+; value back into _point iff _point >= p. _product is dead scratch here (the
+; first _BigIntMul reinitialises it, and it is wiped on exit), so a one-way
+; select is sufficient; no swap needed.
+; Invariant on exit: BC = 0 (BCU = B = 0). The scalar-clamp ldir below and the
+; _a/_c clear rely on BC[23:8] being zero, as left by the preceding ldir's.
     ld      hl, _point
     ld      de, _product
     ld      a, (hl)
@@ -105,15 +110,19 @@ tempVariables:
     ld      a, (hl)
     sbc     a, 0x7F             ; subtract 0x7F with borrow (high byte of p LE)
     ld      (de), a
-    ccf                         ; CF was set iff _point < p — flip: now CF set iff _point >= p
-    sbc     a, a                ; a = CF ? 0xFF : 0x00  (swap mask: swap if _point >= p)
-    ld      bc, -INT_SIZE + 1
-    add     hl, bc              ; hl -> _point
-    ex      de, hl
-    add     hl, bc              ; hl -> _product
-    ld      c, a
-    ld      iyh, INT_SIZE / 2
-    call    _BigIntSwap         ; conditionally swap _product <-> _point
+    ccf                         ; CF was set iff _point < p; flip: CF set iff _point >= p
+    sbc     a, a                ; a = _point >= p ? 0xFF : 0x00
+    ld      c, a                ; c = select mask
+    ld      b, INT_SIZE         ; hl = _point + 31, de = _product + 31; walk down
+.reducePointSelect:
+    ld      a, (de)             ; _point[i] ^= mask & (_point[i] ^ _product[i])
+    xor     a, (hl)
+    and     a, c
+    xor     a, (hl)
+    ld      (hl), a
+    dec     hl
+    dec     de
+    djnz    .reducePointSelect  ; exits with B = 0, BCU untouched (= 0)
     ld      de, _clamped
 ; Copy scalar to clamped, and edit byte 0 and byte 31
     ld      hl, (ix + sparg2 + tempVariables.size)
