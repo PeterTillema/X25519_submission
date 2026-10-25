@@ -84,7 +84,37 @@ tempVariables:
     ld      a, (hl)
     and     a, 0x7F
     ld      (de), a
+; Reduce _point mod p (RFC 7748 §5): values in [p, 2^255-1] must be reduced.
+; Subtract p from _point into _product; conditionally swap back if _point < p.
+    ld      hl, _point
+    ld      de, _product
+    ld      a, (hl)
+    sub     a, -P_OFFSET        ; a = _point[0] - (-19) = _point[0] + 19 (sub p byte 0 = ED)
+    ld      (de), a
+    ld      b, INT_SIZE - 2
+    ld      c, -1
+.reducePointLoop:
     inc     de
+    inc     hl
+    ld      a, (hl)
+    sbc     a, c                ; subtract 0xFF with borrow
+    ld      (de), a
+    djnz    .reducePointLoop
+    inc     de
+    inc     hl
+    ld      a, (hl)
+    sbc     a, 0x7F             ; subtract 0x7F with borrow (high byte of p LE)
+    ld      (de), a
+    ccf                         ; CF was set iff _point < p — flip: now CF set iff _point >= p
+    sbc     a, a                ; a = CF ? 0xFF : 0x00  (swap mask: swap if _point >= p)
+    ld      bc, -INT_SIZE + 1
+    add     hl, bc              ; hl -> _point
+    ex      de, hl
+    add     hl, bc              ; hl -> _product
+    ld      c, a
+    ld      iyh, INT_SIZE / 2
+    call    _BigIntSwap         ; conditionally swap _product <-> _point
+    ld      de, _clamped
 ; Copy scalar to clamped, and edit byte 0 and byte 31
     ld      hl, (ix + sparg2 + tempVariables.size)
     ld      a, (hl)
@@ -132,6 +162,16 @@ tempVariables:
     neg
     sbc     a, a
     and     a, 1
+
+    ; Wipe the complete writable X25519 scratch arena, including the clamped
+    ; private scalar, ladder state, and pre-normalisation product. Preserve the
+    ; boolean return value across the erase.
+    push    af
+    ld      hl, $FF0000
+    ld      de, _point
+    ld      bc, _z3b + 17 - _point
+    ldir
+    pop     af
     
     lea     hl, ix + tempVariables.size
     ld      sp, hl
