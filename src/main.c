@@ -40,7 +40,7 @@ static bool test_vector_1(void) {
 
     uint8_t shared_secret[32];
 
-    if (!tls_x25519_secret(shared_secret, alice_private, bob_public, NULL, NULL))
+    if (!tls_x25519_secret(shared_secret, alice_private, bob_public))
         return false;
 
     return memcmp(shared_secret, expected, 32) == 0;
@@ -77,7 +77,7 @@ static bool test_vector_2(void) {
 
     uint8_t shared_secret[32];
 
-    if (!tls_x25519_secret(shared_secret, bob_private, alice_public, NULL, NULL))
+    if (!tls_x25519_secret(shared_secret, bob_private, alice_public))
         return false;
 
     return memcmp(shared_secret, expected, 32) == 0;
@@ -106,7 +106,7 @@ static bool test_vector_3(void) {
 
     uint8_t public_key[32];
 
-    if (!tls_x25519_publickey(public_key, alice_private, NULL, NULL))
+    if (!tls_x25519_publickey(public_key, alice_private))
         return false;
 
     return memcmp(public_key, expected, 32) == 0;
@@ -130,7 +130,7 @@ static bool test_vector_4(void) {
 
     uint8_t result[32];
 
-    if (!tls_x25519_secret(result, k, u, NULL, NULL))
+    if (!tls_x25519_secret(result, k, u))
         return false;
 
     return memcmp(result, expected, 32) == 0;
@@ -168,7 +168,7 @@ static bool test_vector_5(void) {
 
     uint8_t shared_secret[32];
 
-    if (!tls_x25519_secret(shared_secret, unclamped_private, bob_public, NULL, NULL))
+    if (!tls_x25519_secret(shared_secret, unclamped_private, bob_public))
         return false;
 
     return memcmp(shared_secret, expected, 32) == 0;
@@ -202,7 +202,7 @@ static bool test_vector_6(void) {
 
     uint8_t shared_secret[32];
 
-    if (!tls_x25519_secret(shared_secret, scalar, u_coordinate, NULL, NULL))
+    if (!tls_x25519_secret(shared_secret, scalar, u_coordinate))
         return false;
 
     return memcmp(shared_secret, expected, 32) == 0;
@@ -234,7 +234,7 @@ static bool timing_pubkey_1(clock_t* elapsed) {
     uint8_t public_key[32];
 
     clock_t start = clock();
-    tls_x25519_publickey(public_key, private_key, NULL, NULL);
+    tls_x25519_publickey(public_key, private_key);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -262,7 +262,7 @@ static bool timing_pubkey_2(clock_t* elapsed) {
     uint8_t public_key[32];
 
     clock_t start = clock();
-    tls_x25519_publickey(public_key, private_key, NULL, NULL);
+    tls_x25519_publickey(public_key, private_key);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -290,7 +290,7 @@ static bool timing_pubkey_3(clock_t* elapsed) {
     uint8_t public_key[32];
 
     clock_t start = clock();
-    tls_x25519_publickey(public_key, private_key, NULL, NULL);
+    tls_x25519_publickey(public_key, private_key);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -318,7 +318,7 @@ static bool timing_pubkey_4(clock_t* elapsed) {
     uint8_t public_key[32];
 
     clock_t start = clock();
-    tls_x25519_publickey(public_key, private_key, NULL, NULL);
+    tls_x25519_publickey(public_key, private_key);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -346,7 +346,7 @@ static bool timing_pubkey_5(clock_t* elapsed) {
     uint8_t public_key[32];
 
     clock_t start = clock();
-    tls_x25519_publickey(public_key, private_key, NULL, NULL);
+    tls_x25519_publickey(public_key, private_key);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -381,7 +381,7 @@ static bool timing_secret_1(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -416,7 +416,7 @@ static bool timing_secret_2(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -451,7 +451,7 @@ static bool timing_secret_3(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -486,7 +486,7 @@ static bool timing_secret_4(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -521,7 +521,7 @@ static bool timing_secret_5(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
@@ -556,7 +556,7 @@ static bool timing_secret_6(clock_t* elapsed) {
     uint8_t shared_secret[32];
 
     clock_t start = clock();
-    bool result = tls_x25519_secret(shared_secret, my_private, their_public, NULL, NULL);
+    bool result = tls_x25519_secret(shared_secret, my_private, their_public);
     clock_t end = clock();
     *elapsed = end - start;
 
