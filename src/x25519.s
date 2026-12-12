@@ -1,8 +1,8 @@
 .equ INT_SIZE, 32
 .equ P_OFFSET, 19
 
-; Code size: 3580 bytes
-; Relocation size: 953 bytes of the 1020-byte cursorImage (802 code copied per call as 617 + 185 around 19 padding and
+; .text size: 2003 bytes
+; Relocation size: 1016 bytes of the 1020-byte cursorImage (838 code copied per call as 590 + 248 around 46 padding and
 ; 132 window data, whose _product ends at 0xE30B00)
 ; Data size: 256 bytes (+ padding)
 ; Read only data size: 32 bytes
@@ -65,7 +65,7 @@ _tls_x25519_secret:
 ;   arg2 = my_private (scalar)
 ;   arg3 = their_public (point)
 ; Timing first attempt: 482,792,828 cc
-; Timing current:       122,686,842 cc     ; CEbox; publickey 111,080,551 cc
+; Timing current:       ~115.9M cc (CEbox), publickey ~105.1M cc
 tempVariables:
 .equ tempVariables.mainLoopIndex, 0                   ; Main loop index
 .equ tempVariables.prevMask, 0                        ; Ladder: previous bit mask (shares the byte; ends as m_3, then overwritten)
@@ -266,21 +266,17 @@ mainCalculationLoop:
     call    _BigIntSwap
 ; fadd _e, _a, _c
     ex      de, hl              ; de -> _e
-    ld      l, _a & 0xFF
-    ld      bc, INT_SIZE
-    ldir
-    ld      e, _e & 0xFF      ; hl -> _c
-    call    _BigIntAdd
+    ld      bc, _a
+    ld      hl, _c
+    call    _BigIntAddTo
 ; fsub _a, _a, _c
     ld      e, _a & 0xFF
     ld      l, _c & 0xFF
     call    _BigIntSub
 ; fadd _c, _b, _d
-    ld      l, _b & 0xFF      ; de -> _c
-    ld      c, INT_SIZE
-    ldir
-    ld      e, _c & 0xFF      ; hl -> _d
-    call    _BigIntAdd
+    ld      bc, _b
+    ld      hl, _d
+    call    _BigIntAddTo
 ; fsub _b, _b, _d
     ld      l, _d & 0xFF      ; de -> _b
     call    _BigIntSub
@@ -303,11 +299,9 @@ mainCalculationLoop:
     call    _BigIntMul
 ; fadd _e, _a, _c
     ld      de, _e
-    ld      l, _a & 0xFF
-    ld      c, INT_SIZE
-    ldir
-    ld      e, _e & 0xFF      ; hl -> _c
-    call    _BigIntAdd
+    ld      bc, _a
+    ld      hl, _c
+    call    _BigIntAddTo
 ; fsub _a, _a, _c
     ld      e, _a & 0xFF
     ld      l, _c & 0xFF
@@ -316,15 +310,11 @@ mainCalculationLoop:
     ld      l, _a & 0xFF
     ld      e, _b & 0xFF
     call    _BigIntSqr
-; copy _d, _c
+; fsub _c, _d, _f
     ld      de, _c
-    inc     hl                  ; hl -> _d
-    ld      c, INT_SIZE
-    ldir
-; fsub _c, _c, _f
-    ld      e, _c & 0xFF
-    ld      l, _f & 0xFF
-    call    _BigIntSub
+    ld      bc, _d
+    ld      hl, _f
+    call    _BigIntSubTo
 ; fmul _a, _c, 121665
     ld      de, _a
     ld      hl, _c
@@ -374,12 +364,9 @@ mainCalculationLoop:
 .doubleLoop:
 ; fadd _e, _a, _c
     ld      de, _e
-    ld      hl, _a
-    ld      bc, INT_SIZE
-    ldir
-    ld      de, _e
+    ld      bc, _a
     ld      hl, _c
-    call    _BigIntAdd          ; _e = A
+    call    _BigIntAddTo
 ; fsub _a, _a, _c
     ld      de, _a
     ld      hl, _c
@@ -399,12 +386,9 @@ mainCalculationLoop:
     call    _BigIntMul          ; _a = x2 = AA * BB
 ; fsub _c, _d, _f
     ld      de, _c
-    ld      hl, _d
-    ld      bc, INT_SIZE
-    ldir
-    ld      de, _c
+    ld      bc, _d
     ld      hl, _f
-    call    _BigIntSub          ; _c = E = AA - BB
+    call    _BigIntSubTo
 ; fmul _b, _c, 121665
     ld      de, _b
     ld      hl, _c
@@ -710,20 +694,15 @@ _x25519_mul9:
 .macro X25519_MCOL k
 .if \k < 32
     call    _x25519_mac_end - 9 * (\k + 1)
-    ld      (ix + (_product - _x25519_acopy + 31)), l       ; u[k]
-    ld      (ix + (_x25519_cell - _x25519_acopy + 31 - \k)), hl
-    ld      hl, (ix + (_x25519_cell - _x25519_acopy + 32 - \k)) ; HL >>= 8
-  .if \k < 31
-    inc     ix
-  .else
-    inc     iy                  ; IX = acopy, IY = b + 32
+  .if \k == 31
+    dec     ix
+    inc     iy
+    ld      bc, _product + 32
+    ld      de, _xtail2
+    ld      (_xtarget), de
   .endif
 .else
     call    _x25519_mac_end - 9 * (63 - \k)
-    ld      (ix + (_product - _x25519_acopy + \k)), l       ; u[k]
-    ld      (ix + (_x25519_cell - _x25519_acopy)), hl
-    ld      hl, (ix + (_x25519_cell - _x25519_acopy + 1))   ; HL >>= 8
-    inc     iy
 .endif
 .endm
 
@@ -739,6 +718,8 @@ _BigIntMul:
     ld      c, INT_SIZE
     ldir                        ; bcopy = b, BC = 0
     ld      iy, _x25519_bcopy + 31
+    ld      de, _xtail1
+    ld      (_xtarget), de
     ld      ix, _x25519_acopy - 31
     or      a, a
     sbc     hl, hl
@@ -757,11 +738,12 @@ _BigIntMul:
     jp      _BigIntMulFold
 
 ; out = a^2 mod 2p, by product scanning with doubled cross terms; same u[0..63], fold and exit contract as _BigIntMul.
-; Column k (0..62) adds 2 a[i] a[k-i] for i < k-i through _x25519_sqr (c = number of such pairs, entry
-; _x25519_sqr_end - 10 * c), then a[k/2]^2 for even k. HL <= 2 * 16 * 0xFE01 + 0xFE01 + 2^16 < 2^24. With
-; o = (k + 1) / 2 - 16: IX = acopy + o and IY = acopy + k - o, so pair n is a[o + n] * a[k - o - n]
-; (n = 16 - c .. 15) and the diagonal is (ix + 16). IX steps after even k, IY after odd k. Every call target and
-; displacement depends on k only. out may alias a: a is copied to acopy and out is written only by the fold.
+; Reuse the last 16 terms of the multiplication MAC. For c cross pairs,
+; n = 32-c..31, IX = acopy + o, IY = acopy + k - o, o = (k+1)/2 - 32.
+; The cell holds the incoming carry, HL starts at zero. Double the cross sum
+; once before adding the even-column diagonal and carry. BC points to u[k].
+; All sums fit in 24 bits
+; (2*16*0xFE01 + 0xFE01 + 2^16 < 2^24). Only k controls addresses.
 ; Inputs:
 ;   DE = out
 ;   HL = a mod 2p
@@ -776,26 +758,7 @@ _BigIntMul:
 .else
   .set .Lsc, (63 - \k) / 2
 .endif
-.set .Lso, (\k + 1) / 2 - 16
-.if .Lsc > 0
-    call    _x25519_sqr_end - 10 * .Lsc
-.endif
-.if (\k & 1) == 0
-    ld      d, (ix + 16)
-    ld      e, d
-    mlt     de                  ; DEU = 0
-    add     hl, de              ; + a[k/2]^2
-.endif
-    ld      (ix + (_product - _x25519_acopy + \k - .Lso)), l     ; u[k]
-    ld      (ix + (_x25519_cell - _x25519_acopy - .Lso)), hl
-    ld      hl, (ix + (_x25519_cell - _x25519_acopy + 1 - .Lso)) ; HL >>= 8
-.if \k < 62
-  .if (\k & 1) == 0
-    inc     ix
-  .else
-    inc     iy
-  .endif
-.endif
+    call    _x25519_mac_end - 9 * .Lsc
 .endm
 
 _BigIntSqr:
@@ -804,18 +767,21 @@ _BigIntSqr:
     ld      de, _x25519_acopy
     ld      bc, INT_SIZE
     ldir                        ; acopy = a, BC = 0
-    ld      ix, _x25519_acopy - 16
-    ld      iy, _x25519_acopy + 16
-    or      a, a
-    sbc     hl, hl
-    ld      (ix + (_x25519_cell - _x25519_acopy + 16 + 3)), l ; cell[3] = 0 (shared overlay)
+    ld      ix, _x25519_acopy - 32
+    ld      iy, _x25519_acopy + 32
+    ld      de, _xeven
+    ld      (_xtarget), de
+    ld      hl, 0
+    ld      (_x25519_cell + 1), hl
+    ld      bc, _product
 .irp k, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     X25519_SCOL \k
 .endr
 .irp k, 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62
     X25519_SCOL \k
 .endr
-    ld      (ix + (_product - _x25519_acopy + 63 - 15)), l  ; u[63]
+    ld      a, (_x25519_cell + 1)
+    ld      (_product + 63), a
     pop     ix
     ld      hl, _product + INT_SIZE
     ld      de, _product
@@ -867,19 +833,44 @@ _x25519_mac:
     add     hl, de
 .endr
 _x25519_mac_end:
+    jp      _xtail1                 ; set by public operation and column only
+.set _xtarget, _x25519_mac_end + 1
+_xtail1:
+    ld      (ix + (_product - _x25519_acopy + 31)), l
+    ld      (iy + (_x25519_cell - _x25519_bcopy - 31)), hl
+    ld      hl, (iy + (_x25519_cell - _x25519_bcopy - 30))
+    inc     ix
     ret
-
-_x25519_sqr:
-; 16-term doubling MAC block: term n is HL += 2 (ix + n) * (iy - n). Each term is 10 bytes, so the entry for a c-term
-; column is _x25519_sqr_end - 10 * c. Uses D, E, HL; reads IX, IY. HL stays < 2^24 (see _BigIntSqr).
-.irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
-    ld      d, (ix + \n)
-    ld      e, (iy - \n)
-    mlt     de                  ; DEU = 0
+_xtail2:
+    ld      a, l
+    ld      (bc), a
+    inc     bc
+    ld      (ix + (_x25519_cell - _x25519_acopy)), hl
+    ld      hl, (ix + (_x25519_cell - _x25519_acopy + 1))
+    inc     iy
+    ret
+_xeven:
+    add     hl, hl
+    ld      d, (ix + 32)
+    ld      e, d
+    mlt     de
     add     hl, de
+    inc     ix
+    ld      de, _xodd
+    jr      _xemit
+_xodd:
+    add     hl, hl
+    inc     iy
+    ld      de, _xeven
+_xemit:
+    ld      (_xtarget), de
+    ld      de, (_x25519_cell + 1)
     add     hl, de
-.endr
-_x25519_sqr_end:
+    ld      a, l
+    ld      (bc), a
+    inc     bc
+    ld      (_x25519_cell), hl
+    sbc     hl, hl                  ; bounded sum clears carry
     ret
 
 ; For the lower 32 bytes of the product, calculate sum(38 * product[i + 32]) and add to product + 32 directly
@@ -953,6 +944,24 @@ _x25519_x1Mul:
 ; IY at entry, _BigIntMul for _tls_x25519_secret and _x25519_mul9 for _tls_x25519_publickey (public selection).
     jp      0
 
+_BigIntAddTo:
+; Separate destination DE, inputs BC and HL. Keep both inputs for the
+; ladder. DEC IYH preserves carry. Share the in-place reduction and ABI.
+    ld      iyh, INT_SIZE / 8
+.AddToLoop:
+.rept 8
+    ld      a, (bc)
+    adc     a, (hl)
+    ld      (de), a
+    inc     bc
+    inc     hl
+    inc     de
+.endr
+    dec     iyh
+    jr      nz, .AddToLoop
+    ld      bc, 0
+    jp      _AddFold
+
 _x25519_reloc_code_a_end:
 
 ; Window data area: not copied in, written before every read, wiped on exit. Placed so _product ends at 0xE30B00 (a
@@ -998,6 +1007,7 @@ _BigIntAdd:
     inc     de
 .endr
     djnz    .addLoop1
+_AddFold:
     sbc     a, a
     and     a, 2 * P_OFFSET ; a -> cf ? 38 : 0
     ld      hl, -INT_SIZE
@@ -1056,6 +1066,7 @@ _BigIntSub:
 
 ; Now out is in the range (-2^255+19, 2^255-19). If the carry flag is set, the value is "negative", but we can easily
 ; calculate a mod 2p by subtracting 38 from the entire value, such that the output is always [0, 2p).
+_SubFold:
     sbc     a, a
     and     a, 2 * P_OFFSET ; a -> cf ? 38 : 0
     ld      hl, -INT_SIZE
@@ -1092,6 +1103,24 @@ _BigIntSub:
     ld      l, e            ; out and out + INT_SIZE share a page (_a.._f, see _x25519_invChain)
     dec     l               ; hl -> out + INT_SIZE - 1, keeps cf
     ret
+
+_BigIntSubTo:
+; Separate destination DE, inputs BC and HL. Keep both inputs for the
+; ladder. DEC IYH preserves carry. Share the in-place reduction and ABI.
+    ld      iyh, INT_SIZE / 8
+.SubToLoop:
+.rept 8
+    ld      a, (bc)
+    sbc     a, (hl)
+    ld      (de), a
+    inc     bc
+    inc     hl
+    inc     de
+.endr
+    dec     iyh
+    jr      nz, .SubToLoop
+    ld      bc, 0
+    jp      _SubFold
 
 _x25519_reloc_code_end:
 _x25519_reloc_run_end:
